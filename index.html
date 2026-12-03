@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>交班清單自動排版工具 (v3.7.0 Web)</title>
+  <meta name="author" content="Yang Hao Wei" />
+  <meta name="description" content="臺北市立聯合醫院交班清單自動排版工具：純前端、免安裝、100% 本機端處理。支援一般交班清單（PatientList）與 ICU 值班清單（ICU_DutyList）自動排版、A4 獨立多頁列印與格式化 Excel 匯出。" />
+  <meta name="theme-color" content="#1d2945" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="zh_TW" />
+  <meta property="og:title" content="交班清單自動排版工具 (v3.7.0 Web)" />
+  <meta property="og:description" content="純前端臨床交班清單自動排版工具：支援一般交班清單與 ICU 值班清單（外科系過濾、每頁 4 人精準對齊中線），所有資料僅於本機端處理絕不上傳。" />
+  <meta property="og:url" content="https://dannythedoctor.github.io/TPECH_PatientList/" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d2945'/%3E%3Crect x='17' y='15' width='30' height='36' rx='4' fill='none' stroke='%23ffffff' stroke-width='4'/%3E%3Cpath d='M25 15v-2a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v2' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M24 27h16M24 35h10' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M36 41l4 4 8-9' fill='none' stroke='%2334d399' stroke-width='4.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <style>
+    :root {
+      --navy: #1d2945;
+      --navy-hover: #152036;
+      --slate-50: #f8fafc;
+      --slate-100: #f1f5f9;
+      --slate-200: #e2e8f0;
+      --slate-300: #cbd5e1;
+      --slate-400: #94a3b8;
+      --slate-500: #64748b;
+      --slate-600: #475569;
+      --slate-700: #334155;
+      --slate-800: #1e293b;
+      --slate-900: #0f172a;
+
+      /* PatientList accent (matching Performer palette) */
+      --p-solid: #33658a;
+      --p-hover: #27506e;
+      --p-bg: #edf3f7;
+      --p-border: #c2d6e4;
+      --p-text: #21455f;
+
+      /* ICU_DutyList accent (matching Supervisor palette) */
+      --s-solid: #758e4f;
+      --s-hover: #5c733a;
+      --s-bg: #f2f5ed;
+      --s-border: #ced9bd;
+      --s-text: #3f5026;
+
+      /* Semantic */
+      --emerald-50: #ecfdf5;
+      --emerald-100: #d1fae5;
+      --emerald-200: #a7f3d0;
+      --emerald-600: #059669;
+      --emerald-700: #047857;
+      --emerald-800: #065f46;
+
+      --amber-50: #fffbeb;
+      --amber-100: #fef3c7;
+      --amber-200: #fde68a;
+      --amber-500: #f59e0b;
+      --amber-800: #92400e;
+
+      --rose-50: #fff1f2;
+      --rose-100: #ffe4e6;
+      --rose-200: #fecdd3;
+      --rose-600: #e11d48;
+      --rose-700: #be123c;
+      --rose-800: #9f1239;
+
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+      background-color: var(--slate-100);
+      color: var(--slate-700);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: var(--slate-50);
+      color: var(--slate-900);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Sticky Top Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      border-bottom: 1px solid var(--slate-200);
+      background-color: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .header-inner {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      background-color: var(--navy);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--slate-900);
+      line-height: 1.25;
+    }
+
+    @media (min-width: 640px) {
+      .brand-title { font-size: 18px; }
+    }
+
+    .brand-sub {
+      margin: 1px 0 0 0;
+      font-size: 12px;
+      color: var(--slate-500);
+      line-height: 1.3;
+    }
+
+    .header-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--slate-200);
+      background-color: var(--slate-100);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--slate-700);
+    }
+
+    .meta-pill.privacy {
+      border-color: var(--emerald-200);
+      background-color: var(--emerald-50);
+      color: var(--emerald-700);
+    }
+
+    /* Main Content */
+    .main-wrap {
+      flex: 1;
+      width: 100%;
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 32px 16px 48px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
+    }
+
+    /* Dropzone Grid */
+    .drop-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    @media (min-width: 660px) {
+      .drop-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    .drop-card {
+      position: relative;
+      border-radius: 14px;
+      border: 1.5px solid var(--slate-200);
+      background-color: #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+      padding: 22px;
+      cursor: pointer;
+      transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, background-color 140ms ease;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      min-height: 248px;
+    }
+
+    .drop-card > * { pointer-events: none; }
+
+    .drop-card:hover,
+    .drop-card:focus-visible {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07);
+      outline: none;
+    }
+
+    .drop-card.patient:hover,
+    .drop-card.patient.dragover,
+    .drop-card.patient:focus-visible {
+      border-color: var(--p-solid);
+      background-color: #fafdff;
+    }
+
+    .drop-card.icu:hover,
+    .drop-card.icu.dragover,
+    .drop-card.icu:focus-visible {
+      border-color: var(--s-solid);
+      background-color: #fafcf7;
+    }
+
+    .drop-card.dragover {
+      box-shadow: 0 0 0 3px rgba(29, 41, 69, 0.12);
+    }
+
+    .drop-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .drop-card-id {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .mode-icon-box {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .drop-card.patient .mode-icon-box {
+      background-color: var(--p-bg);
+      border: 1px solid var(--p-border);
+      color: var(--p-solid);
+    }
+
+    .drop-card.icu .mode-icon-box {
+      background-color: var(--s-bg);
+      border: 1px solid var(--s-border);
+      color: var(--s-solid);
+    }
+
+    .drop-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--slate-900);
+      line-height: 1.3;
+    }
+
+    .drop-code {
+      display: inline-block;
+      margin-top: 2px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 6px;
+    }
+
+    .drop-card.patient .drop-code {
+      background-color: var(--p-bg);
+      color: var(--p-text);
+    }
+
+    .drop-card.icu .drop-code {
+      background-color: var(--s-bg);
+      color: var(--s-text);
+    }
+
+    .drop-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--slate-600);
+      line-height: 1.55;
+    }
+
+    .drop-zone-box {
+      border: 1.5px dashed var(--slate-300);
+      border-radius: 10px;
+      background-color: var(--slate-50);
+      padding: 24px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-align: center;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+
+    .drop-card.patient:hover .drop-zone-box,
+    .drop-card.patient.dragover .drop-zone-box {
+      border-color: var(--p-solid);
+      background-color: var(--p-bg);
+    }
+
+    .drop-card.icu:hover .drop-zone-box,
+    .drop-card.icu.dragover .drop-zone-box {
+      border-color: var(--s-solid);
+      background-color: var(--s-bg);
+    }
+
+    .drop-zone-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--slate-800);
+    }
+
+    .drop-card.patient:hover .drop-zone-cta,
+    .drop-card.patient.dragover .drop-zone-cta { color: var(--p-text); }
+
+    .drop-card.icu:hover .drop-zone-cta,
+    .drop-card.icu.dragover .drop-zone-cta { color: var(--s-text); }
+
+    .drop-zone-hint {
+      font-size: 11.5px;
+      color: var(--slate-500);
+    }
+
+    /* Result Panel */
+    #resultPanel {
+      display: none;
+      border-radius: 12px;
+      border: 1px solid var(--slate-200);
+      background-color: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+      padding: 16px 18px;
+    }
+
+    #resultPanel.success {
+      display: block;
+      border-color: var(--emerald-200);
+    }
+
+    #resultPanel.warning {
+      display: block;
+      border-color: var(--amber-200);
+      background-color: var(--amber-50);
+    }
+
+    #resultPanel.error {
+      display: block;
+      border-color: var(--rose-200);
+      background-color: var(--rose-50);
+    }
+
+    .result-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .result-status-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .status-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+      color: #ffffff;
+    }
+
+    #resultPanel.success .status-icon { background-color: var(--emerald-600); }
+    #resultPanel.warning .status-icon { background-color: var(--amber-500); }
+    #resultPanel.error .status-icon { background-color: var(--rose-600); }
+
+    .status-text {
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--slate-800);
+    }
+
+    #resultPanel.error .status-text { color: var(--rose-800); }
+    #resultPanel.warning .status-text { color: var(--amber-800); }
+
+    .status-sub {
+      display: block;
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--slate-500);
+    }
+
+    #resultPanel.error .status-sub { color: var(--rose-700); }
+    #resultPanel.warning .status-sub { color: var(--amber-800); }
+
+    /* Stats Strip inside Result Panel */
+    .result-stats {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (min-width: 640px) {
+      .result-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+
+    .stat-tile {
+      border-radius: 10px;
+      border: 1px solid var(--slate-200);
+      background-color: var(--slate-50);
+      padding: 10px 12px;
+    }
+
+    #resultPanel.warning .stat-tile {
+      background-color: rgba(255, 255, 255, 0.85);
+      border-color: var(--amber-200);
+    }
+
+    .stat-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--slate-500);
+    }
+
+    .stat-value {
+      margin-top: 2px;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--slate-900);
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Action Buttons */
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .btn-print {
+      border: 1px solid var(--navy);
+      background-color: var(--navy);
+      color: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+    }
+
+    .btn-print:hover {
+      background-color: var(--navy-hover);
+      border-color: var(--navy-hover);
+    }
+
+    .btn-download {
+      border: 1px solid var(--slate-200);
+      background-color: #ffffff;
+      color: var(--slate-700);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .btn-download:hover {
+      background-color: var(--slate-50);
+      border-color: var(--slate-300);
+    }
+
+    /* Toast Container */
+    #toast-container {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast {
+      border-radius: 10px;
+      border: 1px solid var(--slate-700);
+      background-color: var(--slate-900);
+      color: #ffffff;
+      padding: 10px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+      transition: opacity 220ms ease;
+    }
+
+    .toast.success {
+      border-color: var(--emerald-600);
+      background-color: var(--emerald-600);
+    }
+
+    .toast.error {
+      border-color: var(--rose-600);
+      background-color: var(--rose-600);
+    }
+
+    /* Footer */
+    .site-footer {
+      border-top: 1px solid var(--slate-200);
+      background-color: rgba(255, 255, 255, 0.8);
+      padding: 20px 16px;
+      font-size: 12px;
+      color: var(--slate-500);
+    }
+
+    .footer-inner {
+      max-width: 880px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    @media (min-width: 640px) {
+      .footer-inner {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+    }
+
+    .footer-lines p {
+      margin: 0;
+      line-height: 1.6;
+    }
+
+    .footer-lines .privacy-line {
+      font-weight: 500;
+      color: var(--slate-600);
+    }
+
+    .footer-lines .copyright-line {
+      color: var(--slate-400);
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      font-weight: 600;
+      color: var(--slate-600);
+    }
+
+    .footer-links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: inherit;
+      text-decoration: none;
+      transition: color 140ms ease;
+    }
+
+    .footer-links a:hover {
+      color: var(--navy);
+    }
+
+    .footer-sep {
+      color: var(--slate-300);
+    }
+
+    #printFrame {
+      position: fixed;
+      right: 0;
+      bottom: 0;
+      width: 0;
+      height: 0;
+      border: 0;
+    }
+
+    .icon-svg {
+      display: inline-block;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <!-- Sticky Top Header -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg class="icon-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+            <path d="M12 11h4"></path>
+            <path d="M12 16h4"></path>
+            <path d="M8 11h.01"></path>
+            <path d="M8 16h.01"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">交班清單自動排版工具</h1>
+          <p class="brand-sub">TPECH PatientList &amp; ICU DutyList｜純前端本機排版引擎</p>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <span class="meta-pill">v3.7.0 Web</span>
+        <span class="meta-pill privacy">
+          <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+          100% 本機處理
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="main-wrap">
+    <!-- Upload Cards Grid -->
+    <section class="drop-grid" aria-label="清單模式選擇與檔案上傳">
+      <div class="drop-card patient" id="dropPatient" role="button" tabindex="0" aria-label="上傳一般交班清單 Excel 檔案">
+        <div>
+          <div class="drop-card-head">
+            <div class="drop-card-id">
+              <div class="mode-icon-box" aria-hidden="true">
+                <svg class="icon-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" x2="8" y1="13" y2="13"></line>
+                  <line x1="16" x2="8" y1="17" y2="17"></line>
+                  <line x1="10" x2="8" y1="9" y2="9"></line>
+                </svg>
+              </div>
+              <div>
+                <h2 class="drop-title">一般交班清單</h2>
+                <span class="drop-code">PatientList</span>
+              </div>
+            </div>
+          </div>
+          <p class="drop-desc" style="margin-top: 12px;">保留交班欄位、自動對齊 A4 寬度，依人數平均列高插入空白筆記列。</p>
+        </div>
+
+        <div class="drop-zone-box">
+          <span class="drop-zone-cta">
+            <svg class="icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" x2="12" y1="3" y2="15"></line>
+            </svg>
+            拖曳 Excel 至此 或 點擊選檔
+          </span>
+          <span class="drop-zone-hint">.xlsx / .xls</span>
+        </div>
+        <input type="file" id="filePatient" accept=".xlsx,.xls" style="display:none" />
+      </div>
+
+      <div class="drop-card icu" id="dropIcu" role="button" tabindex="0" aria-label="上傳 ICU 值班清單 Excel 檔案">
+        <div>
+          <div class="drop-card-head">
+            <div class="drop-card-id">
+              <div class="mode-icon-box" aria-hidden="true">
+                <svg class="icon-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+                </svg>
+              </div>
+              <div>
+                <h2 class="drop-title">ICU 值班清單</h2>
+                <span class="drop-code">ICU_DutyList</span>
+              </div>
+            </div>
+          </div>
+          <p class="drop-desc" style="margin-top: 12px;">自動過濾外科系、每頁固定 4 人（第 3 位對齊頁面中線），附 <code>[I][P][V][S][N]</code> 欄。</p>
+        </div>
+
+        <div class="drop-zone-box">
+          <span class="drop-zone-cta">
+            <svg class="icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" x2="12" y1="3" y2="15"></line>
+            </svg>
+            拖曳 Excel 至此 或 點擊選檔
+          </span>
+          <span class="drop-zone-hint">.xlsx / .xls</span>
+        </div>
+        <input type="file" id="fileIcu" accept=".xlsx,.xls" style="display:none" />
+      </div>
+    </section>
+
+    <!-- Processing Result Panel -->
+    <section id="resultPanel" aria-live="polite">
+      <div class="result-head">
+        <div class="result-status-wrap">
+          <div class="status-icon" id="statusIcon" aria-hidden="true"></div>
+          <div class="status-text" id="statusText"></div>
+        </div>
+        <div class="btn-group" id="actionBtns">
+          <button type="button" class="btn btn-print" id="btnPrint">
+            <svg class="icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 6 2 18 2 18 9"></polyline>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+              <rect width="12" height="8" x="6" y="14"></rect>
+            </svg>
+            直接列印 A4
+          </button>
+          <button type="button" class="btn btn-download" id="btnDownload">
+            <svg class="icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <path d="M8 13h2"></path>
+              <path d="M8 17h2"></path>
+              <path d="M14 13h2"></path>
+              <path d="M14 17h2"></path>
+            </svg>
+            下載 Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      <div class="result-stats" id="resultStats" style="display:none;">
+        <div class="stat-tile">
+          <div class="stat-label">輸出模式</div>
+          <div class="stat-value" id="statMode">—</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">納入病人數</div>
+          <div class="stat-value" id="statCount">0 人</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">A4 列印頁數</div>
+          <div class="stat-value" id="statPages">0 頁</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">頁首住院醫師</div>
+          <div class="stat-value" id="statResident">—</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Container -->
+  <div id="toast-container" aria-live="polite"></div>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-lines">
+        <p class="privacy-line">隱私保護：所有檔案解析、排版與匯出皆在瀏覽器本機端完成，病人資料不會上傳至任何外部伺服器。</p>
+        <p class="copyright-line">Organized by TPECH/DZP53. &copy; 2023 Yang Hao Wei. All Rights Reserved.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/DannyTheDoctor/TPECH_PatientList" target="_blank" rel="noopener noreferrer">
+          <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"></path>
+            <path d="M9 18c-4.51 2-5-2-7-2"></path>
+          </svg>
+          GitHub
+        </a>
+        <span class="footer-sep">|</span>
+        <a href="https://github.com/DannyTheDoctor/TPECH_PatientList/issues" target="_blank" rel="noopener noreferrer">
+          回報問題
+        </a>
+      </div>
+    </div>
+  </footer>
+
+  <iframe id="printFrame" title="列印框架"></iframe>
+
+  <script>
+    const MACRO_VERSION = "v3.7.0";
+    const PATIENT_LIST_MAX_PER_PAGE = Math.floor(276 / 9.5); // 單頁 A4 最多 29 人，超過自動分頁避免裁切
+    let generatedBlobUrl = null, generatedFileName = "", printHtmlContent = "", printTimer = null;
+
+    const resultPanel = document.getElementById('resultPanel');
+    const statusIcon = document.getElementById('statusIcon');
+    const statusText = document.getElementById('statusText');
+    const actionBtns = document.getElementById('actionBtns');
+    const resultStats = document.getElementById('resultStats');
+    const statMode = document.getElementById('statMode');
+    const statCount = document.getElementById('statCount');
+    const statPages = document.getElementById('statPages');
+    const statResident = document.getElementById('statResident');
+    const printFrame = document.getElementById('printFrame');
+
+    const STATUS_ICONS = {
+      success: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+      warning: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" x2="12" y1="9" y2="13"></line><line x1="12" x2="12.01" y1="17" y2="17"></line></svg>',
+      error: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>'
+    };
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 220);
+      }, 2600);
+    }
+
+    // 防止拖曳檔案到卡片外時瀏覽器直接下載或開啟檔案
+    window.addEventListener('dragover', e => e.preventDefault());
+    window.addEventListener('drop', e => e.preventDefault());
+
+    function setupDropZone(cardId, inputId, mode) {
+      const card = document.getElementById(cardId), input = document.getElementById(inputId);
+      card.addEventListener('click', () => input.click());
+      card.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          input.click();
+        }
+      });
+      card.addEventListener('dragover', e => { e.preventDefault(); card.classList.add('dragover'); });
+      card.addEventListener('dragleave', e => {
+        if (!card.contains(e.relatedTarget)) card.classList.remove('dragover');
+      });
+      card.addEventListener('drop', e => {
+        e.preventDefault(); card.classList.remove('dragover');
+        if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0], mode);
+      });
+      input.addEventListener('change', e => {
+        if (e.target.files.length) handleFile(e.target.files[0], mode);
+        input.value = '';
+      });
+    }
+
+    setupDropZone('dropPatient', 'filePatient', 'PatientList');
+    setupDropZone('dropIcu', 'fileIcu', 'ICU_DutyList');
+
+    document.getElementById('btnPrint').addEventListener('click', () => {
+      if (!printHtmlContent) return;
+      const doc = printFrame.contentWindow.document;
+      doc.open(); doc.write(printHtmlContent); doc.close();
+      if (printTimer) clearTimeout(printTimer);
+      printTimer = setTimeout(() => {
+        printFrame.contentWindow.focus();
+        printFrame.contentWindow.print();
+      }, 150);
+    });
+
+    document.getElementById('btnDownload').addEventListener('click', () => {
+      if (!generatedBlobUrl) return;
+      const a = document.createElement("a");
+      a.href = generatedBlobUrl; a.download = generatedFileName;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      showToast(`已下載 ${generatedFileName}`, 'success');
+    });
+
+    function formatLocalDateCompact(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}${m}${d}`;
+    }
+
+    function escapeExcelHeaderText(str) {
+      return String(str).replace(/&/g, "&&");
+    }
+
+    async function handleFile(file, mode) {
+      // 重置前一次產出狀態，避免失敗時殘留舊資料
+      if (generatedBlobUrl) {
+        URL.revokeObjectURL(generatedBlobUrl);
+        generatedBlobUrl = null;
+      }
+      generatedFileName = "";
+      printHtmlContent = "";
+
+      try {
+        if (typeof XLSX === 'undefined' || typeof ExcelJS === 'undefined') {
+          throw new Error("無法載入必要的 Excel 處理函式庫，請確認網路連線或院內網路是否允許存取 cdn.jsdelivr.net。");
+        }
+        if (!/\.(xlsx|xls)$/i.test(file.name)) {
+          throw new Error("不支援的檔案格式，請上傳 Excel 檔案（.xlsx 或 .xls）。");
+        }
+
+        const rawWb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        if (!rawWb.SheetNames.length) throw new Error("Excel 檔案內找不到任何工作表。");
+        const rows = XLSX.utils.sheet_to_json(rawWb.Sheets[rawWb.SheetNames[0]], { header: 1, defval: "", raw: false });
+        if (rows.length < 4) throw new Error("檔案行數不足（第 3 列需為欄位標題，第 4 列起為病人資料）。");
+
+        const headerRow = rows[2] || [];
+        const rawDataRows = rows.slice(3).filter(r => r.some(cell => String(cell).trim() !== ""));
+        if (!rawDataRows.length) throw new Error("第 4 列起找不到任何病人資料列。");
+
+        let filteredData = rawDataRows;
+
+        // ICU 模式過濾外科系
+        const surgicalDepts = ["外科", "骨科", "泌尿科", "婦產科", "耳鼻喉科", "眼科"];
+        const deptIdx = headerRow.findIndex(h => String(h).trim() === "科別");
+        if (mode === "ICU_DutyList" && deptIdx !== -1) {
+          filteredData = filteredData.filter(r => !surgicalDepts.some(s => String(r[deptIdx] || "").includes(s)));
+        }
+
+        // 擷取 R 與 DR_CODE_R
+        const rIdx = headerRow.findIndex(h => String(h).trim() === "R");
+        const residentNames = rIdx !== -1
+          ? Array.from(new Set(filteredData.map(r => String(r[rIdx] || "").trim()).filter(v => v && v !== "R"))).join(" ")
+          : "";
+
+        const drRIdx = headerRow.findIndex(h => String(h).trim() === "DR_CODE_R");
+        const residentID = drRIdx !== -1
+          ? (filteredData.map(r => String(r[drRIdx] || "").trim()).find(Boolean) || "")
+          : "";
+
+        // 保留目標欄位
+        const keepHeaders = ["床號", "病歷號", "病人姓名", "性別", "年齡", "主治醫師", "DR_CODE", "主診斷", "住院日期"];
+        const keptCols = headerRow.map((h, idx) => ({ title: String(h).trim(), idx })).filter(c => keepHeaders.includes(c.title));
+        if (!keptCols.length) throw new Error("第 3 列找不到「床號」、「病人姓名」等預期欄位。");
+
+        const admitDateIdx = keptCols.findIndex(c => c.title === "住院日期");
+        const dashedColIdx = admitDateIdx !== -1 ? admitDateIdx : (keptCols.length > 1 ? keptCols.length - 1 : -1);
+
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet("交班清單", {
+          views: [{ showGridLines: true }],
+          pageSetup: {
+            paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+            margins: { left: 0.7, right: 0.7, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 }
+          }
+        });
+
+        const patientAmount = filteredData.length;
+        const COMPENSATED_PAGE_HEIGHT = 852;
+        const blankHeight = patientAmount > 0 ? Math.max(15, Math.floor(COMPENSATED_PAGE_HEIGHT / patientAmount) - 14) : 20;
+        const isvpnLabels = ["[I]", "[P]", "[V]", "[S]", "[N]"];
+        const cleanedRows = [];
+        const icuRowHeights = [15, 64, 33, 33, 33, 17.5, 17.5];
+
+        filteredData.forEach((row, pIndex) => {
+          const rowValues = keptCols.map(col => {
+            const val = row[col.idx] !== undefined ? String(row[col.idx]) : "";
+            return col.title === "床號" ? val.replace(/F0/g, "").replace(/F/g, "") : val;
+          });
+          cleanedRows.push(rowValues);
+
+          const mainRow = ws.addRow(rowValues);
+          mainRow.height = mode === "ICU_DutyList" ? icuRowHeights[0] : 14;
+
+          mainRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+            const title = keptCols[colNumber - 1]?.title;
+            cell.alignment = { vertical: 'top', horizontal: 'left', wrapText: mode !== "ICU_DutyList" };
+            cell.font = {
+              size: 8,
+              name: title === "床號" ? 'Arial Black' : (title === "病人姓名" ? 'Microsoft YaHei' : 'Calibri'),
+              bold: title === "床號" || title === "病人姓名",
+              color: { argb: mode === "ICU_DutyList" ? 'FFFFFFFF' : 'FF000000' }
+            };
+            if (mode === "ICU_DutyList") {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF262626' } };
+            }
+          });
+
+          if (mode === "PatientList") {
+            const spacer = ws.addRow([]);
+            spacer.height = blankHeight;
+          } else {
+            ws.addRow([]).height = icuRowHeights[1];
+            isvpnLabels.forEach((label, idx) => {
+              const subRow = ws.addRow([label]);
+              subRow.height = icuRowHeights[idx + 2];
+              subRow.getCell(1).font = { size: 8 };
+              subRow.getCell(1).alignment = { vertical: 'top', horizontal: 'left' };
+            });
+            if ((pIndex + 1) % 4 === 0 && (pIndex + 1) < patientAmount) {
+              ws.lastRow.addPageBreak();
+            }
+          }
+        });
+
+        // ICU 模式：住院日期欄左側虛線框線（標準 9 欄時為第 I 欄）
+        if (mode === "ICU_DutyList" && patientAmount > 0 && dashedColIdx !== -1) {
+          for (let r = 1; r <= patientAmount * 7; r++) {
+            ws.getRow(r).getCell(dashedColIdx + 1).border = { left: { style: 'dashed', color: { argb: 'FF262626' } } };
+          }
+        }
+
+        // 總欄寬維持 94
+        const TARGET_TOTAL_WIDTH = 94;
+        let fixedUsed = 0;
+        const baseWidths = keptCols.map(col => {
+          if (col.title === "病人姓名" || col.title === "主診斷") return 0;
+          let w = col.title === "床號" ? 6 : (col.title === "性別" ? 4 : (col.title === "年齡" ? 5.5 : 8));
+          if (w === 8) {
+            let maxLen = 6;
+            filteredData.forEach(r => {
+              const len = String(r[col.idx] || "").trim().split("").reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 2 : 1), 0);
+              if (len + 1.5 > maxLen) maxLen = len + 1.5;
+            });
+            w = Math.min(Math.max(maxLen, 7), 12);
+          }
+          fixedUsed += w;
+          return w;
+        });
+
+        const remWidth = Math.max(36, TARGET_TOTAL_WIDTH - fixedUsed);
+        const nameCol = keptCols.find(c => c.title === "病人姓名");
+        let neededName = 15;
+        if (nameCol) {
+          filteredData.forEach(r => {
+            const len = String(r[nameCol.idx] || "").trim().split("").reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 2 : 1), 0);
+            if (len + 2 > neededName) neededName = len + 2;
+          });
+        }
+        const finalNameW = Math.min(neededName, Math.floor(remWidth * 0.45));
+        const finalDiagW = Math.max(20, remWidth - finalNameW);
+
+        const finalWidthsList = keptCols.map((col, i) => {
+          const w = col.title === "病人姓名" ? finalNameW : (col.title === "主診斷" ? finalDiagW : baseWidths[i]);
+          ws.getColumn(i + 1).width = w;
+          return w;
+        });
+
+        // 設定 Excel 頁首與頁尾
+        const now = new Date();
+        const currentYear = now.getFullYear();
+        const leftHeaderRaw = mode === "PatientList"
+          ? [residentNames, residentID].filter(Boolean).join(" ")
+          : residentNames;
+        const leftHeaderExcel = escapeExcelHeaderText(leftHeaderRaw);
+        ws.headerFooter.oddHeader = `&L&"Microsoft YaHei,Bold"&8${leftHeaderExcel}&C&"Microsoft YaHei,Bold"&8共 ${patientAmount} 人&R&"Arial Black,Regular"&8&D`;
+        ws.headerFooter.oddFooter = `&C&"Arial Black,Regular"&6Organized by TPECH/DZP53. © 2023 - ${currentYear} All rights Reserved.`;
+
+        // 輸出下載檔案（使用本機日期，避免凌晨 00:00–07:59 UTC 時差跨日）
+        const buffer = await wb.xlsx.writeBuffer();
+        generatedBlobUrl = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+        generatedFileName = `${mode}_${formatLocalDateCompact(now)}.xlsx`;
+
+        // 輸出獨立多頁列印 HTML
+        const printResult = buildPrintDocument({ mode, keptCols, dashedColIdx, finalWidthsList, cleanedRows, leftHeaderRaw, patientAmount, isvpnLabels, currentYear, now });
+        printHtmlContent = printResult.html;
+
+        const isZero = patientAmount === 0;
+        const modeLabel = mode === "PatientList" ? "一般交班清單" : "ICU 值班清單";
+        resultPanel.className = isZero ? "warning" : "success";
+        statusIcon.innerHTML = isZero ? STATUS_ICONS.warning : STATUS_ICONS.success;
+        actionBtns.style.display = "flex";
+        resultStats.style.display = "grid";
+
+        statMode.textContent = modeLabel;
+        statCount.textContent = `${patientAmount} 人`;
+        statPages.textContent = `${printResult.pageCount} 頁`;
+        statResident.textContent = leftHeaderRaw || "未指定";
+
+        const subText = isZero
+          ? "過濾外科系後無符合條件的病人資料，請確認檔案「科別」欄位內容。"
+          : `來源檔案：${escapeHtml(file.name)}｜可直接列印 A4 或下載格式化 Excel。`;
+        statusText.innerHTML = `<strong>${escapeHtml(modeLabel)}（${escapeHtml(mode)}）整理完成</strong><span class="status-sub">${subText}</span>`;
+
+        showToast(
+          isZero ? "整理完成，但過濾後無剩餘病人資料" : `${modeLabel}整理完成（共 ${patientAmount} 人，${printResult.pageCount} 頁）`,
+          isZero ? "info" : "success"
+        );
+      } catch (err) {
+        resultPanel.className = "error";
+        statusIcon.innerHTML = STATUS_ICONS.error;
+        actionBtns.style.display = "none";
+        resultStats.style.display = "none";
+        statusText.innerHTML = `<strong>處理失敗</strong><span class="status-sub">${escapeHtml(err.message || String(err))}</span>`;
+        showToast("檔案處理失敗，請檢視錯誤說明", "error");
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function buildPrintDocument({ mode, keptCols, dashedColIdx, finalWidthsList, cleanedRows, leftHeaderRaw, patientAmount, isvpnLabels, currentYear, now }) {
+      const totalW = finalWidthsList.reduce((a, b) => a + b, 0) || 1;
+      const gridTemplate = finalWidthsList.map(w => `${((w / totalW) * 100).toFixed(3)}%`).join(" ");
+      const isIcu = mode === "ICU_DutyList";
+      const todayStr = now.toLocaleDateString('zh-TW');
+
+      // 輔助函式：將一個病人轉成 HTML 區塊
+      const renderPatientBlock = (rowVals, heightCss) => {
+        const cellsHtml = rowVals.map((val, cIdx) => {
+          const title = keptCols[cIdx].title;
+          const cls = ["cell"];
+          if (title === "床號") cls.push("col-bed", "nowrap");
+          if (title === "病人姓名") cls.push("col-name");
+          if (title === "年齡" || title === "性別") cls.push("nowrap");
+          if (isIcu && cIdx === dashedColIdx) cls.push("dashed-left");
+          return `<div class="${cls.join(" ")}">${escapeHtml(val)}</div>`;
+        }).join("");
+
+        if (!isIcu) {
+          return `<div class="block" style="height:${heightCss};"><div class="grid-row">${cellsHtml}</div></div>`;
+        } else {
+          const subRow = (label, hMm) => {
+            const subs = keptCols.map((_, cIdx) => `<div class="cell ${cIdx === dashedColIdx ? 'dashed-left' : ''}">${cIdx === 0 ? escapeHtml(label) : ''}</div>`).join("");
+            return `<div class="grid-row" style="height:${hMm}mm;">${subs}</div>`;
+          };
+          return `
+            <div class="block" style="height:69mm;">
+              <div class="grid-row icu-header">${cellsHtml}</div>
+              ${subRow("", 20.5)}
+              ${subRow(isvpnLabels[0], 10.5)}
+              ${subRow(isvpnLabels[1], 10.5)}
+              ${subRow(isvpnLabels[2], 10.5)}
+              ${subRow(isvpnLabels[3], 6.25)}
+              ${subRow(isvpnLabels[4], 6.25)}
+            </div>`;
+        }
+      };
+
+      // 將病人依每頁上限切分成獨立的 A4 頁面（ICU 每頁 4 人；一般清單單頁最多 29 人，避免溢位裁切）
+      const pages = [];
+      const maxPerPage = isIcu ? 4 : PATIENT_LIST_MAX_PER_PAGE;
+      for (let i = 0; i < cleanedRows.length; i += maxPerPage) {
+        pages.push(cleanedRows.slice(i, i + maxPerPage));
+      }
+      if (pages.length === 0) pages.push([]);
+
+      const pagesHtml = pages.map((pageRows, pageIdx) => {
+        const perPatientMm = isIcu ? 69 : (pageRows.length > 0 ? Math.max(9.5, Math.floor((276 / pageRows.length) * 100) / 100) : 20);
+        const blocksHtml = pageRows.map(r => renderPatientBlock(r, `${perPatientMm.toFixed(2)}mm`)).join("");
+        const isLastPage = pageIdx === pages.length - 1;
+
+        return `
+          <div class="a4-page" style="${isLastPage ? '' : 'page-break-after: always; break-after: page;'}">
+            <div class="page-header">
+              <div>${escapeHtml(leftHeaderRaw)}</div>
+              <div>共 ${patientAmount} 人</div>
+              <div class="date">${escapeHtml(todayStr)}</div>
+            </div>
+            <div class="page-content">${blocksHtml}</div>
+            <div class="page-footer">Organized by TPECH/DZP53. © 2023 - ${currentYear} All rights Reserved.</div>
+          </div>`;
+      }).join("");
+
+      const html = `<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    @page { size: A4 portrait; margin: 0mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; width: 210mm; background: #fff; font-family: "Calibri", "Microsoft JhengHei", sans-serif; color: #000; }
+
+    /* 每頁獨立的實體 A4 容器（210mm x 297mm），確保第 2 頁起頁首頁尾與內容完全不重疊 */
+    .a4-page {
+      position: relative;
+      width: 210mm;
+      height: 297mm;
+      overflow: hidden;
+      padding: 10.5mm 15mm 10.5mm 15mm;
+    }
+    .page-header {
+      position: absolute; top: 4mm; left: 15mm; right: 15mm; height: 5.5mm;
+      display: flex; justify-content: space-between; align-items: center;
+      font-family: "Microsoft YaHei", sans-serif; font-size: 8pt; font-weight: bold;
+    }
+    .page-header .date { font-family: "Arial Black", sans-serif; font-weight: normal; }
+    .page-footer {
+      position: absolute; bottom: 3.5mm; left: 15mm; right: 15mm; height: 5mm;
+      text-align: center; font-family: "Arial Black", sans-serif; font-size: 6pt;
+    }
+    .page-content { width: 100%; height: 276mm; }
+    .block { width: 100%; overflow: hidden; }
+    .grid-row { display: grid; grid-template-columns: ${gridTemplate}; grid-template-rows: 100%; width: 100%; align-items: stretch; }
+    .cell { font-size: 8pt; line-height: 1.2; padding: 0.3mm 0.8mm; word-break: break-word; overflow: hidden; }
+    .nowrap { white-space: nowrap; word-break: normal; }
+    .col-bed { font-family: "Arial Black", sans-serif; font-weight: bold; }
+    .col-name { font-family: "Microsoft YaHei", sans-serif; font-weight: bold; }
+    .icu-header { background: #262626 !important; color: #fff !important; height: 4.5mm; max-height: 4.5mm; }
+    .icu-header .cell { white-space: nowrap; word-break: normal; text-overflow: clip; height: 4.5mm; line-height: 3.7mm; }
+    .dashed-left { border-left: 0.8pt dashed #262626; height: 100%; }
+  </style>
+</head>
+<body>
+  ${pagesHtml}
+</body>
+</html>`;
+
+      return { html, pageCount: pages.length };
+    }
+  </script>
+</body>
+</html>
